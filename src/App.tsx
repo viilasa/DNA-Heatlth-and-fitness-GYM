@@ -7,6 +7,7 @@ import GymPage from './pages/GymPage';
 import SuccessStoriesPage from './pages/SuccessStoriesPage';
 import AboutPage from './pages/AboutPage';
 import SupplementsPage from './pages/SupplementsPage';
+import RunnerLookupPage from './pages/RunnerLookupPage';
 import Footer from './components/Footer/Footer';
 import ScrollToTop from './components/ScrollToTop';
 
@@ -23,6 +24,7 @@ function App() {
           <Route path="/success-stories" element={<SuccessStoriesPage />} />
           <Route path="/about" element={<AboutPage />} />
           <Route path="/supplements" element={<SupplementsPage />} />
+          <Route path="/run-for-glory" element={<RunnerLookupPage />} />
         </Routes>
         <Footer />
       </div>
