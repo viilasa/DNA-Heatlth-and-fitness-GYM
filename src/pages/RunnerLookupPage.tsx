@@ -2,46 +2,75 @@ import React, { useState } from 'react';
 import { Search } from 'lucide-react';
 import registrations from '../data/runnerRegistrations.json';
 
-// Each row: [phoneHash, run, name, city, tshirtSize, paymentStatus]
-// Phone numbers are stored only as hashes, never in plain text.
-type Registration = [string, string, string, string, string, string];
+// Each row: [run, name, city, tshirtSize, ageCategory, bibNumber, phoneHash]
+// Public fields only. Mobile numbers are stored as salted PBKDF2 hashes, never in plain text.
+type Registration = [string, string, string, string, string, string, string];
 const DATA = registrations as Registration[];
 
-function hashPhone(s: string): string {
-  let h1 = 0xdeadbeef;
-  let h2 = 0x41c6ce57;
-  for (let i = 0; i < s.length; i++) {
-    const c = s.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 2654435761);
-    h2 = Math.imul(h2 ^ c, 1597334677);
-  }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
-  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+const SALT = 'c86b2dc62f60fc5c522bc0fe7c504f5b';
+const ITERATIONS = 200000;
+const MAX_RESULTS = 10;
+
+async function phoneHash(p: string): Promise<string> {
+  const enc = new TextEncoder();
+  const salt = Uint8Array.from(SALT.match(/../g)!, (h) => parseInt(h, 16));
+  const key = await crypto.subtle.importKey('raw', enc.encode(p), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', hash: 'SHA-256', salt, iterations: ITERATIONS },
+    key,
+    128
+  );
+  return Array.from(new Uint8Array(bits), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-const statusColor = (status: string) => {
-  if (status === 'Completed') return 'text-green-400 border-green-400/40';
-  if (status === 'Processing') return 'text-yellow-400 border-yellow-400/40';
-  return 'text-gray-300 border-gray-600';
-};
+const norm = (s: string) => String(s).toLowerCase().replace(/\s+/g, ' ').trim();
+const bibKey = (s: string) => norm(s).replace(/^0+(?=\d)/, '');
+
+async function find(q: string): Promise<Registration[] | null> {
+  const digits = q.replace(/[\s()+-]/g, '');
+  if (/^\d+$/.test(digits) && digits.length >= 10) {
+    if (!/^(0|91|091|0091)?\d{10}$/.test(digits)) return [];
+    const h = await phoneHash(digits.slice(-10));
+    return DATA.filter((r) => r[6] === h);
+  }
+  const bib = DATA.filter((r) => bibKey(r[5]) === bibKey(q));
+  if (bib.length || /^\d+$/.test(q)) return bib;
+  const words = norm(q).split(' ');
+  if (words.join('').length < 3) return null;
+  return DATA.filter((r) => words.every((w) => norm(r[1]).includes(w)));
+}
 
 const RunnerLookupPage: React.FC = () => {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Registration[] | null>(null);
-  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  const search = (e?: React.FormEvent) => {
+  const search = async (e?: React.FormEvent) => {
     e?.preventDefault();
-    const phone = query.replace(/\D/g, '').slice(-10);
-    if (phone.length < 10) {
-      setError('Please enter the full 10-digit mobile number.');
-      setResults(null);
+    const q = query.trim();
+    setResults(null);
+    if (!q) {
+      setMessage('Please enter a mobile number, name or BIB number.');
       return;
     }
-    setError('');
-    const key = hashPhone(phone);
-    setResults(DATA.filter((r) => r[0] === key));
+    setBusy(true);
+    setMessage('');
+    try {
+      const rows = await find(q);
+      if (!rows) setMessage('Please enter at least 3 letters of the name.');
+      else if (!rows.length)
+        setMessage('No registration found. Please check your details or contact the organisers.');
+      else if (rows.length > MAX_RESULTS)
+        setMessage('Too many matches. Please enter the full name, mobile number or BIB number.');
+      else setResults(rows);
+    } catch {
+      setMessage(
+        'Unable to complete the lookup in this browser. Please open the page over https in an up-to-date browser.'
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -54,59 +83,72 @@ const RunnerLookupPage: React.FC = () => {
         />
 
         <h1 className="text-2xl md:text-3xl font-bold uppercase tracking-wide mb-2">
-          Run For <span className="text-orange-500">Glory</span> – Registration Lookup
+          Run For <span className="text-orange-500">Glory</span> – Participant Lookup
         </h1>
-        <p className="text-gray-400 mb-6">Enter the 10-digit mobile number you registered with.</p>
+        <p className="text-gray-400 mb-6">
+          Find your registration using your WhatsApp/mobile number, name or BIB number.
+        </p>
 
         <form onSubmit={search} className="bg-zinc-900 border border-zinc-800 rounded-xl p-4 mb-6">
+          <label htmlFor="runner-q" className="block text-sm text-gray-400 mb-2">
+            WhatsApp / Mobile Number, Name or BIB Number
+          </label>
           <input
-            type="tel"
-            inputMode="numeric"
-            maxLength={14}
+            id="runner-q"
+            type="search"
+            autoComplete="off"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="10-digit mobile number"
+            placeholder="Enter mobile number, name or BIB number"
             className="w-full p-3 text-lg rounded-lg bg-black border border-zinc-700 text-white focus:outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500"
             autoFocus
           />
           <button
             type="submit"
-            className="mt-3 w-full flex items-center justify-center gap-2 p-3 rounded-lg bg-orange-500 hover:bg-orange-600 text-black font-bold tracking-wide transition-colors"
+            disabled={busy}
+            className="mt-3 w-full flex items-center justify-center gap-2 p-3 rounded-lg bg-orange-500 hover:bg-orange-600 disabled:opacity-60 disabled:cursor-wait text-black font-bold tracking-wide transition-colors"
           >
-            <Search className="w-5 h-5" /> Search
+            <Search className="w-5 h-5" /> {busy ? 'Searching…' : 'Search'}
           </button>
         </form>
 
-        {error && <p className="text-gray-400">{error}</p>}
+        <div aria-live="polite">
+          {message && <p className="text-gray-400 text-center p-3">{message}</p>}
 
-        {results && results.length === 0 && (
-          <p className="text-gray-400">
-            No registration found for this number. Please check the number or contact the organisers.
-          </p>
-        )}
-
-        {results?.map((r, i) => (
-          <div
-            key={i}
-            className="bg-zinc-900 border border-zinc-800 border-l-4 border-l-orange-500 rounded-xl p-4 mb-3"
-          >
-            <h2 className="text-lg font-semibold mb-2">{r[2]}</h2>
-            <div className="flex flex-wrap gap-2 mb-3">
-              <span className="text-xs px-2 py-0.5 rounded-full border border-zinc-700">{r[1]}</span>
-              <span className={`text-xs px-2 py-0.5 rounded-full border ${statusColor(r[5])}`}>{r[5]}</span>
+          {results?.map((r, i) => (
+            <div
+              key={i}
+              className="relative bg-white text-zinc-900 rounded-xl overflow-hidden mb-4 text-center"
+            >
+              <span className="absolute top-3 left-3 w-3 h-3 rounded-full bg-black ring-2 ring-inset ring-zinc-400" />
+              <span className="absolute top-3 right-3 w-3 h-3 rounded-full bg-black ring-2 ring-inset ring-zinc-400" />
+              <div className="bg-orange-500 px-9 py-2.5 font-extrabold italic">{r[0]}</div>
+              <div
+                className="pt-2 italic font-black tracking-wider leading-tight"
+                style={{
+                  fontFamily: 'Impact, "Arial Narrow", system-ui, sans-serif',
+                  fontSize: 'clamp(4rem, 22vw, 7rem)',
+                }}
+              >
+                {r[5]}
+              </div>
+              <h2 className="px-3 pb-3 text-2xl font-bold uppercase break-words">{r[1]}</h2>
+              <dl className="grid grid-cols-3 gap-x-2 px-3 pt-2.5 pb-3 border-t-2 border-dashed border-zinc-300">
+                {[
+                  ['City', r[2]],
+                  ['T-shirt size', r[3]],
+                  ['Age category', r[4]],
+                ].map(([label, value]) => (
+                  <div key={label}>
+                    <dt className="text-xs text-zinc-500">{label}</dt>
+                    <dd className="font-bold break-words">{value || '-'}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p className="bg-zinc-900 text-white text-sm p-2">See you at the start line!</p>
             </div>
-            <dl className="grid grid-cols-[110px_1fr] gap-x-3 gap-y-1.5 text-sm">
-              <dt className="text-gray-400">Run</dt>
-              <dd>{r[1]}</dd>
-              <dt className="text-gray-400">City</dt>
-              <dd>{r[3] || '-'}</dd>
-              <dt className="text-gray-400">T-shirt size</dt>
-              <dd>{r[4] || '-'}</dd>
-              <dt className="text-gray-400">Payment</dt>
-              <dd className={statusColor(r[5]).split(' ')[0]}>{r[5]}</dd>
-            </dl>
-          </div>
-        ))}
+          ))}
+        </div>
 
         <p className="text-center text-gray-500 text-sm mt-10">DNA Run For Glory · Abhijit Fitness</p>
       </div>
