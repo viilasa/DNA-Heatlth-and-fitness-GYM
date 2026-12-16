@@ -8,6 +8,7 @@ import SuccessStoriesPage from './pages/SuccessStoriesPage';
 import AboutPage from './pages/AboutPage';
 import SupplementsPage from './pages/SupplementsPage';
 import RunnerLookupPage from './pages/RunnerLookupPage';
+import AdminDashboardPage from './pages/AdminDashboardPage';
 import Footer from './components/Footer/Footer';
 import ScrollToTop from './components/ScrollToTop';
 
@@ -25,6 +26,7 @@ function App() {
           <Route path="/about" element={<AboutPage />} />
           <Route path="/supplements" element={<SupplementsPage />} />
           <Route path="/run-for-glory" element={<RunnerLookupPage />} />
+          <Route path="/admin" element={<AdminDashboardPage />} />
         </Routes>
         <Footer />
       </div>
