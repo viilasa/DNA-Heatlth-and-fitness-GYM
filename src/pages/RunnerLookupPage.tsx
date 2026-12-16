@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { Search } from 'lucide-react';
 import registrations from '../data/runnerRegistrations.json';
 
-// Each row: [run, name, city, tshirtSize, ageCategory, bibNumber, phoneHash]
+// Each row: [run, name, city, tshirtSize, ageCategory, bibNumber, gender, phoneHash]
 // Public fields only. Mobile numbers are stored as salted PBKDF2 hashes, never in plain text.
-type Registration = [string, string, string, string, string, string, string];
+type Registration = [string, string, string, string, string, string, string, string];
 const DATA = registrations as Registration[];
 
 const SALT = 'c86b2dc62f60fc5c522bc0fe7c504f5b';
@@ -31,7 +31,7 @@ async function find(q: string): Promise<Registration[] | null> {
   if (/^\d+$/.test(digits) && digits.length >= 10) {
     if (!/^(0|91|091|0091)?\d{10}$/.test(digits)) return [];
     const h = await phoneHash(digits.slice(-10));
-    return DATA.filter((r) => r[6] === h);
+    return DATA.filter((r) => r[7] === h);
   }
   const bib = DATA.filter((r) => bibKey(r[5]) === bibKey(q));
   if (bib.length || /^\d+$/.test(q)) return bib;
@@ -132,7 +132,18 @@ const RunnerLookupPage: React.FC = () => {
               >
                 {r[5]}
               </div>
-              <h2 className="px-3 pb-3 text-2xl font-bold uppercase break-words">{r[1]}</h2>
+              <h2 className="px-3 pb-2 text-2xl font-bold uppercase break-words">{r[1]}</h2>
+              <span
+                className={`inline-block mb-3 px-3 py-1 rounded-full text-sm font-bold tracking-wide ${
+                  norm(r[6]) === 'male'
+                    ? 'bg-[#173b60] text-[#d9edff]'
+                    : norm(r[6]) === 'female'
+                      ? 'bg-[#642b4b] text-[#ffe0ef]'
+                      : 'bg-zinc-700 text-zinc-200'
+                }`}
+              >
+                {r[6] || '-'}
+              </span>
               <dl className="grid grid-cols-3 gap-x-2 px-3 pt-2.5 pb-3 border-t-2 border-dashed border-zinc-300">
                 {[
                   ['City', r[2]],
